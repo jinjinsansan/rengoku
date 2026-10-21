@@ -43,9 +43,14 @@ export async function processWalletPush(push: WalletPush) {
   const priceRows = Object.entries(prices).map(([currency, usd]) => ({ currency, at: minute, usd }))
   if (priceRows.length) await admin.from('rg_prices').upsert(priceRows, { onConflict: 'currency,at' })
 
-  // 受け子 → 会員 (受け子の生存報告に user_id がある・田辺版だけ)
-  const { data: rs } = await admin.from('receiver_status').select('executor_id, user_id').eq('product', 'bacopy')
+  // 受け子 → 会員 (受け子の生存報告に user_id がある・田辺版と韓国版)
+  const { data: rs } = await admin.from('receiver_status').select('executor_id, user_id').in('product', ['bacopy', 'kbkorea'])
   const userOf = new Map((rs || []).filter((r) => r.user_id).map((r) => [String(r.executor_id), String(r.user_id)]))
+
+  // ★2026-10-21 韓国版: マスターは田辺版の分しか送ってこないので、韓国版の受け子の残高 (受け子 GUI の生存報告) と
+  //   決済済みの BET (VPS が bafather.uk へ送った receiver_bets) を、ここで足す。
+  const kr = await koreanPush()
+  push = { ...push, executors: [...(push.executors || []), ...kr.executors], bets: [...(push.bets || []), ...kr.bets] }
 
   // 決済済みの BET (重複は decision_id で捨てる)
   const betRows = (push.bets || [])
@@ -66,6 +71,31 @@ export async function processWalletPush(push: WalletPush) {
     }
   }
   return { prices, bets: betRows.length, executors: report }
+}
+
+/** 韓国版 (KBKOREA) の受け子の残高と、直近 3 時間の決済済み BET。どちらも Supabase にある。 */
+async function koreanPush(): Promise<Pick<WalletPush, 'executors' | 'bets'>> {
+  const admin = createAdminClient()
+  const { data: st } = await admin.from('receiver_status').select('executor_id, balance, payload, last_seen_at').eq('product', 'kbkorea')
+  const executors = (st || [])
+    .filter((r) => r.executor_id && r.balance != null)
+    .map((r) => ({
+      executor_id: String(r.executor_id),
+      balance: Number(r.balance),
+      currency: String((r.payload as Record<string, unknown> | null)?.currency || 'USDT').toUpperCase(),
+      updated_at: String(r.last_seen_at || ''),
+    }))
+  const since = new Date(Date.now() - 3 * 3600_000).toISOString()
+  const { data: rb } = await admin
+    .from('receiver_bets')
+    .select('executor_id, client_id, occurred_at, pnl')
+    .eq('product', 'kbkorea')
+    .gte('occurred_at', since)
+    .limit(2000)
+  const bets = (rb || [])
+    .filter((b) => b.client_id && b.occurred_at && b.pnl != null)
+    .map((b) => ({ executor_id: String(b.executor_id), decision_id: String(b.client_id), at: String(b.occurred_at), pnl: Number(b.pnl) }))
+  return { executors, bets }
 }
 
 async function processExecutor(uid: string, ex: WalletPush['executors'][number], prices: Record<string, number>, nowIso: string): Promise<string> {
