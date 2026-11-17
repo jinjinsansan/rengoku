@@ -3,6 +3,7 @@ import { isStaff, masterBackupUrl, masterUrl, requireMember } from '@/lib/member
 import { createAdminClient } from '@/lib/supabase/admin'
 import { receiverStatuses } from '@/lib/data'
 import { fmtBalance } from '@/lib/wallet-core'
+import { balanceNote, pickBalance, readManual } from '@/lib/balance'
 import { pnlClass, signedUsd, usd } from '@/lib/money'
 import { Card, Stat } from '@/components/card'
 import { signOut, updateProfile } from '../actions'
@@ -16,6 +17,7 @@ export default async function Me() {
     receiverStatuses(userId),
   ])
   const total = (logs || []).reduce((a, r) => a + Number(r.bet_pnl || 0), 0)
+  const manual = readManual(member.settings)
 
   return (
     <div className="rg-grid">
@@ -42,12 +44,23 @@ export default async function Me() {
 
       <Card en="AGENT" ja="受け子">
         {receivers.length === 0 && <p className="sub">まだありません</p>}
-        {receivers.map((r) => (
-          <div key={r.executor_id} className="rg-row">
-            <span>{r.executor_id}</span>
-            <span className="num" style={{ fontSize: 15 }}>{fmtBalance(r.balance, r.currency)}</span>
-          </div>
-        ))}
+        {receivers.map((r, i) => {
+          // 手で入れた残高は、ホームと同じく 1 台目 (最後に通信した受け子) にだけ当てる
+          const b = pickBalance({ balance: r.balance, currency: r.currency, at: r.balance_at }, i === 0 ? manual : null)
+          return (
+            <div key={r.executor_id} className="rg-row" style={{ flexWrap: 'wrap' }}>
+              <span>{r.executor_id}</span>
+              <span style={{ textAlign: 'right' }}>
+                <span className="num" style={{ fontSize: 15 }}>{b ? fmtBalance(b.amount, b.currency || r.currency) : '-'}</span>
+                {b && (
+                  <span className="sub" style={{ display: 'block', fontSize: 11 }}>
+                    {balanceNote(b)}{b.stale && <span style={{ color: '#FF9A5A' }}> · 最新ではありません</span>}
+                  </span>
+                )}
+              </span>
+            </div>
+          )
+        })}
       </Card>
 
       <Card en="PROFILE" ja="プロフィールを直す">

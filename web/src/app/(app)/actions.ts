@@ -172,3 +172,34 @@ export async function setWalletCurrency(cur: string): Promise<{ ok: boolean; err
   revalidatePath('/assets')
   return { ok: true }
 }
+
+/**
+ * 残高を手で入れる (2026-11-17 オーナー: PC のアプリで BET を動かしていない間も、自分の残高を見たい)。
+ * rg_members.settings.manual_balance に {amount, currency, at} を置く。'' = 消す。
+ * ★表示のためだけ。精算・資産の画面の計算には使わない (自己申告で金額が決まらないように)。
+ */
+export async function setManualBalance(raw: string): Promise<{ ok: boolean; error?: string }> {
+  const { userId, member } = await requireMember()
+  const s = String(raw ?? '').replace(/[,\s$]/g, '')
+  const admin = createAdminClient()
+  const settings: Record<string, unknown> = { ...(member.settings || {}) }
+  if (s === '') {
+    delete settings.manual_balance
+  } else {
+    const amount = Number(s)
+    if (!isFinite(amount) || amount < 0 || amount > 10_000_000) return { ok: false, error: '0 以上の数字を入れてください' }
+    // 通貨は、会員が直した通貨 → 受け子の最新の記録の通貨 → USDT の順
+    const { data: me } = await admin.from('rg_members').select('wallet_currency_override').eq('user_id', userId).maybeSingle()
+    let currency = String(me?.wallet_currency_override || '')
+    if (!currency) {
+      const { data: snap } = await admin.from('rg_wallet_snapshots').select('currency').eq('user_id', userId).order('at', { ascending: false }).limit(1).maybeSingle()
+      currency = String(snap?.currency || 'USDT')
+    }
+    settings.manual_balance = { amount: Math.round(amount * 1e8) / 1e8, currency, at: new Date().toISOString() }
+  }
+  const { error } = await admin.from('rg_members').update({ settings }).eq('user_id', userId)
+  if (error) return { ok: false, error: error.message }
+  revalidatePath('/home')
+  revalidatePath('/me')
+  return { ok: true }
+}

@@ -3,6 +3,8 @@ import { isStaff, masterBackupUrl, masterUrl, requireMember } from '@/lib/member
 import { createAdminClient } from '@/lib/supabase/admin'
 import { dueCharges, receiverStatuses, referralSummary, todaySummary, weekPnl } from '@/lib/data'
 import { fmtBalance } from '@/lib/wallet-core'
+import { balanceNote, pickBalance, readManual } from '@/lib/balance'
+import { BalanceInput } from '@/components/balance-input'
 import { loadWallet } from '@/lib/wallet-view'
 import { AssetCard } from '@/components/wallet-home'
 import { addDays, jstDate } from '@/lib/jst'
@@ -48,6 +50,8 @@ export default async function Home() {
   const seenAt = member.salon_seen_at ? new Date(member.salon_seen_at).getTime() : 0
   const unpaid = charges[0]
   const rcv = receivers[0]
+  const manual = readManual(member.settings)
+  const shown = rcv ? pickBalance({ balance: rcv.balance, currency: rcv.currency, at: rcv.balance_at }, manual) : null
   const online = rcv?.last_seen_at ? Date.now() - new Date(rcv.last_seen_at).getTime() < 150_000 : false // 受け子は 1 分ごとに報告・2.5 分来なければオフライン
   const weekSum = week.reduce((a, w) => a + (w.pnl || 0), 0)
   const maxAbs = Math.max(1, ...week.map((w) => Math.abs(w.pnl || 0)))
@@ -109,10 +113,17 @@ export default async function Home() {
         {rcv && (
           <div className="rg-stats">
             <Stat label="卓"><span style={{ fontSize: 15 }}>{rcv.table_name || '-'}</span></Stat>
-            <Stat label="残高">{fmtBalance(rcv.balance, rcv.currency)}</Stat>
+            <Stat label="残高">{shown ? fmtBalance(shown.amount, shown.currency || rcv.currency) : '-'}</Stat>
             <Stat label="最後の BET">{hm(rcv.last_bet_at)}</Stat>
           </div>
         )}
+        {rcv && shown && (
+          <div className="sub" style={{ fontSize: 12, marginTop: 8, lineHeight: 1.6 }}>
+            残高は {balanceNote(shown)}
+            {shown.stale && <span style={{ color: '#FF9A5A' }}> · 最新ではありません</span>}
+          </div>
+        )}
+        {rcv && <BalanceInput hasManual={!!manual} />}
       </Card>
 
       {unpaid ? (

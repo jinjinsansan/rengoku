@@ -44,11 +44,15 @@ export async function receiverStatuses(userId: string) {
       .order('at', { ascending: false })
       .limit(20),
   ])
-  const latest = new Map<string, { balance: number; currency: string }>()
-  for (const s of snaps || []) if (!latest.has(s.executor_id)) latest.set(s.executor_id, { balance: Number(s.balance), currency: String(s.currency || '') })
+  const latest = new Map<string, { balance: number; currency: string; at: string }>()
+  for (const s of snaps || []) if (!latest.has(s.executor_id)) latest.set(s.executor_id, { balance: Number(s.balance), currency: String(s.currency || ''), at: String(s.at) })
+  // ★2026-11-17: 残高がいつの時点か (balance_at) も渡す。BET を止めている間は古い数字のままなので、画面で時刻を出す。
+  //   記録が無く生存報告の残高だけある時は、その報告の時刻 (last_seen_at) を使う。
   return (data || []).map((r) => {
     const s = latest.get(r.executor_id)
-    return s ? { ...r, balance: s.balance, currency: s.currency } : { ...r, currency: '' }
+    return s
+      ? { ...r, balance: s.balance, currency: s.currency, balance_at: s.at as string | null }
+      : { ...r, currency: '', balance_at: (r.balance != null ? r.last_seen_at : null) as string | null }
   })
 }
 
