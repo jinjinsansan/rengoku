@@ -5,7 +5,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { fmtJst } from '@/lib/jst'
 import { pnlClass, signedUsd, usd } from '@/lib/money'
 import { Card } from '@/components/card'
-import { loadLive } from '@/lib/admin-live'
+import { liveWarns, loadLive } from '@/lib/admin-live'
 import { LivePanel } from '@/components/admin-live'
 import { fmtCoin, fmtUsd, jstDay, loadWallet } from '@/lib/wallet-view'
 
@@ -60,7 +60,7 @@ export default async function AdminMemberDetail({ params }: { params: Promise<{ 
 
       <Card en="AGENT" ja="受け子とお金の状態">
         {(rs || []).length === 0 && <p className="sub">受け子はまだありません</p>}
-        {(rs || []).map((r) => {
+        {[...(rs || [])].sort((x, y) => new Date(y.last_seen_at).getTime() - new Date(x.last_seen_at).getTime()).map((r) => {
           const lv = live.get(r.executor_id)
           const on = Date.now() - new Date(r.last_seen_at).getTime() < 150_000 && r.engine_running !== false
           return (
@@ -70,7 +70,7 @@ export default async function AdminMemberDetail({ params }: { params: Promise<{ 
                 {r.engine_sha && <span className="faint"> · engine <span className="num">{String(r.engine_sha).slice(0, 8).toUpperCase()}</span></span>}
                 {r.app_version && <span className="faint"> · GUI {r.app_version}</span>}
               </div>
-              {lv ? <LivePanel r={lv} /> : <p className="faint" style={{ fontSize: 11 }}>マスターからのお金の状態は、まだ届いていません (田辺版の受け子だけ出ます)。</p>}
+              {lv ? <LivePanel r={lv} warns={liveWarns(lv, on, Date.now())} /> : <p className="faint" style={{ fontSize: 11 }}>マスターからのお金の状態は、まだ届いていません (田辺版の受け子だけ出ます)。</p>}
             </div>
           )
         })}

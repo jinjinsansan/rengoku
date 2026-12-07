@@ -287,3 +287,13 @@ html[data-reduce-motion='1'] .rg-w-seg, html[data-reduce-motion='1'] .rg-w-mark 
 .rg-w-note { display: flex; gap: 10px; font-size: 12px; line-height: 1.7; color: #A89078; }
 .rg-w-note::before { content: ''; width: 5px; height: 5px; margin-top: 8px; transform: rotate(45deg); background: rgba(242,196,99,.6); flex: none; }
 .rg-hud-back { width: 40px; height: 40px; border-radius: 50%; border: 1px solid rgba(255,200,61,.6); background: rgba(20,10,6,.6); display: grid; place-items: center; }
+
+/* ── 管理画面: たたむ行 (2026-12-07 会員の一覧) ───────────────────── */
+.rg-fold > summary { list-style: none; cursor: pointer; }
+.rg-fold > summary::-webkit-details-marker { display: none; }
+.rg-fold > summary .rg-fold-mark { display: inline-block; color: var(--rg-gold-text); font-size: 11px; transition: transform .15s; }
+.rg-fold[open] > summary .rg-fold-mark { transform: rotate(90deg); }
+.rg-fold-body { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--rg-line-sep); }
+.rg-mrow { display: flex; align-items: baseline; gap: 8px; font-size: 12px; padding: 3px 0; }
+.rg-mrow .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rg-mrow .num { white-space: nowrap; }
