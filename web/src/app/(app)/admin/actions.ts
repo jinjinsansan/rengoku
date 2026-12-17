@@ -118,3 +118,28 @@ export async function saveSettings(form: FormData) {
   ])
   revalidatePath('/admin/settings')
 }
+
+/**
+ * 会員の紹介者を後から付ける・外す (オーナーだけ・12/18)。紹介リンクで紐づかなかった時に手で直す用。
+ * 紹介コード (REF-…) で指定する。空なら紹介者なし。自分自身・無いコードは付けない。
+ * これから先の精算の紹介報酬に効く (過ぎた日の報酬は作り直さない)。
+ */
+export async function setReferrer(form: FormData) {
+  await requireOwner()
+  const uid = str(form.get('user_id'), 64)
+  const code = str(form.get('referred_by'), 64).toUpperCase()
+  if (!uid) return
+  const admin = createAdminClient()
+  const { data: me } = await admin.from('profiles').select('referral_code').eq('id', uid).maybeSingle()
+  if (!me) throw new Error('その会員が見つかりません')
+  if (code) {
+    if (!/^REF-[0-9A-F]{8}$/.test(code)) throw new Error('紹介コードの形が違います (REF- で始まる 12 文字)')
+    if (code === me.referral_code) throw new Error('自分自身は紹介者にできません')
+    const { data: r } = await admin.from('profiles').select('id').eq('referral_code', code).maybeSingle()
+    if (!r) throw new Error('その紹介コードの会員がいません')
+  }
+  const { error } = await admin.from('profiles').update({ referred_by: code || null }).eq('id', uid)
+  if (error) throw new Error(error.message)
+  revalidatePath(`/admin/members/${uid}`)
+  revalidatePath('/admin/members')
+}

@@ -8,6 +8,7 @@ import { Card } from '@/components/card'
 import { liveWarns, loadLive } from '@/lib/admin-live'
 import { LivePanel } from '@/components/admin-live'
 import { fmtCoin, fmtUsd, jstDay, loadWallet } from '@/lib/wallet-view'
+import { setReferrer } from '../../actions'
 
 const ROLE_JA: Record<string, string> = { owner: 'オーナー', staff: '運営', member: '会員' }
 const STATUS_JA: Record<string, string> = { due: 'お支払い待ち', paid: '支払い済み', none: 'チャージなし', waived: '免除' }
@@ -15,13 +16,13 @@ const SIDE_JA: Record<string, string> = { player: 'P', banker: 'B', tie: 'T', P:
 
 // 管理画面: 会員 1 人のくわしい情報 (2026-10-10)。受け子のお金の状態・BET の履歴・精算・資産。見るだけ。
 export default async function AdminMemberDetail({ params }: { params: Promise<{ id: string }> }) {
-  await requireStaff()
+  const { member: viewer } = await requireStaff()
   const { id } = await params
   const admin = createAdminClient()
   const since = new Date(Date.now() - 14 * 86_400_000).toISOString()
   const [{ data: m }, { data: prof }, { data: rs }, live, { data: bets }, { data: charges }, wallet] = await Promise.all([
     admin.from('rg_members').select('*').eq('user_id', id).maybeSingle(),
-    admin.from('profiles').select('email').eq('id', id).maybeSingle(),
+    admin.from('profiles').select('email, referral_code, referred_by').eq('id', id).maybeSingle(),
     admin.from('receiver_status').select('executor_id, last_seen_at, engine_running, engine_sha, app_version, product').eq('user_id', id),
     loadLive(),
     admin.from('receiver_bets').select('occurred_at, executor_id, table_name, side, amount, result, outcome, pnl').eq('user_id', id).gte('occurred_at', since).order('occurred_at', { ascending: false }).limit(5000),
@@ -29,6 +30,16 @@ export default async function AdminMemberDetail({ params }: { params: Promise<{ 
     loadWallet(id, { series: false }),
   ])
   if (!m) notFound()
+
+  // 紹介者 (紹介コード → その人の名前)
+  let referrer: { name: string; email: string } | null = null
+  if (prof?.referred_by) {
+    const { data: rp } = await admin.from('profiles').select('id, email').eq('referral_code', prof.referred_by).maybeSingle()
+    if (rp) {
+      const { data: rm } = await admin.from('rg_members').select('display_name').eq('user_id', rp.id).maybeSingle()
+      referrer = { name: rm?.display_name || '(名前なし)', email: rp.email || '' }
+    }
+  }
 
   // 日ごと (日本時間) にまとめる
   const days = new Map<string, { n: number; w: number; l: number; t: number; pnl: number; roll: number }>()
@@ -56,6 +67,32 @@ export default async function AdminMemberDetail({ params }: { params: Promise<{ 
         <div className="faint" style={{ fontSize: 12 }}>
           {ROLE_JA[m.role] || m.role} · {prof?.email || ''} · 入会 <span className="num">{String(m.joined_at).slice(0, 10)}</span>
         </div>
+      </Card>
+
+      <Card en="REFERRAL" ja="紹介">
+        <div style={{ fontSize: 12, lineHeight: 1.9 }}>
+          紹介者{' '}
+          {prof?.referred_by ? (
+            <>
+              <b>{referrer ? referrer.name : '(見つからないコード)'}</b>{' '}
+              <span className="faint">· <span className="num">{prof.referred_by}</span>{referrer?.email ? ` · ${referrer.email}` : ''}</span>
+            </>
+          ) : (
+            <span className="faint">なし</span>
+          )}
+          <br />
+          <span className="faint">この会員の紹介コード <span className="num">{prof?.referral_code || '-'}</span></span>
+        </div>
+        {viewer.role === 'owner' && (
+          <form action={setReferrer} style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8, marginTop: 10 }}>
+            <input type="hidden" name="user_id" value={id} />
+            <input className="rg-input" name="referred_by" defaultValue={prof?.referred_by || ''} placeholder="紹介者の紹介コード (REF-…)・空で外す" spellCheck={false} />
+            <button className="rg-btn-sub rg-btn-sm">紹介者を保存</button>
+          </form>
+        )}
+        {viewer.role === 'owner' && (
+          <p className="faint" style={{ fontSize: 10, marginBottom: 0 }}>紹介リンクで紐づかなかった時に使います。これから先の精算の紹介報酬に効きます (過ぎた日の分は変わりません)。</p>
+        )}
       </Card>
 
       <Card en="AGENT" ja="受け子とお金の状態">
